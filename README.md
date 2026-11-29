@@ -350,6 +350,31 @@ provider credentials, Cloudflare account authority, Interface grants, or
 execution authority. Interface and binding declarations are requests, not realized grants. Takosumi validates
 the proposal and compiles it into a DB-owned InstallConfig before the ordinary Plan and Apply lifecycle.
 
+## Worker release
+
+The **Worker Release Artifact** GitHub workflow builds and checks the Worker. A
+manual workflow run uploads a preview. An annotated release tag push builds the
+three release assets from the tagged commit and runs the complete Office check
+once. The workflow has read-only repository access.
+
+For an authorized publication, use a clean checkout of the exact tagged commit.
+Tag a reviewed commit that contains this read-only workflow. Select its
+successful tag-push run and exercise the selected Worker in a non-production
+environment before using the owning entrypoint.
+
+```sh
+bun run deploy -- --contract
+bun run deploy -- takos-office-worker-release apply --environment production --tag "$TAG" --run "$RUN_ID"
+```
+
+The entrypoint checks the annotated tag, build identity and asset digests, then
+creates the release and reads the public assets back. Any existing release or
+draft for the tag stops publication. If release creation starts and the result
+is uncertain, inspect the GitHub release and tag before taking any further
+action. A changed artifact needs a new version. Adopt a successfully published
+artifact separately by appending the read-back pin to `release.lock.json` and
+updating the selected module default.
+
 ## Boundary
 
 Takos Office is **one** installable Capsule app (`jp.takos.office`). It can be

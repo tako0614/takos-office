@@ -5,6 +5,7 @@
   "type": "module",
   "private": true,
   "scripts": {
+    "deploy": "bun scripts/deploy.mjs",
     "build:docs": "cd app/docs && bunx vite build",
     "build:slide": "cd app/slide && bunx vite build",
     "build:sheet": "cd app/sheet && bunx vite build",
