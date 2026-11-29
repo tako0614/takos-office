@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 
 const [
   packageSource,
-  moduleSource,
+  rootModuleSource,
   takoformModuleSource,
   releaseLockSource,
   mcpSource,
@@ -21,56 +21,61 @@ const packageVersion = (JSON.parse(packageSource) as { version: string })
   .version;
 const expectedReleaseTag = `v${packageVersion}`;
 const releaseLock = JSON.parse(releaseLockSource) as ReleaseLock;
-const currentRelease = releaseLock.releases[expectedReleaseTag];
+
+function moduleStringDefault(source: string, name: string): string {
+  const block = source.match(
+    new RegExp(`^variable\\s+"${name}"\\s*\\{([\\s\\S]*?)^\\}`, "mu"),
+  )?.[1];
+  const value = block?.match(/^[ \t]*default[ \t]*=[ \t]*"([^"\r\n]*)"[ \t]*$/mu)?.[1];
+  if (value === undefined) throw new Error(`${name} must declare a literal string default`);
+  return value;
+}
 
 describe("release version", () => {
-  test("keeps the OpenTofu artifact and MCP servers aligned", () => {
-    for (const source of [moduleSource, takoformModuleSource]) {
-      const releaseVariable = source.match(
-        /variable\s+"worker_release_tag"\s*\{([\s\S]*?)\n\}/,
-      )?.[1];
-      expect(releaseVariable).toBeDefined();
-      expect(releaseVariable).toContain(`default     = "v${packageVersion}"`);
-    }
-    expect(takoformModuleSource).toContain(
-      `/releases/download/v${packageVersion}/worker.js`,
-    );
-    expect(takoformModuleSource).toMatch(/default\s+=\s+"sha256:[a-f0-9]{64}"/);
+  test("keeps both MCP servers aligned with the package version", () => {
     expect(mcpSource).toContain(`version: "${packageVersion}"`);
     expect(sheetMcpSource).toContain(`version: "${packageVersion}"`);
   });
 
-  test("covers the current deploy defaults with an append-only release pin", () => {
+  // A new source version can build before its published artifact is adopted.
+  // Validate the existing pins selected by the modules independently.
+  test.each([
+    { module: "Root OpenTofu", source: rootModuleSource, explicitArtifact: false },
+    { module: "Legacy Takoform", source: takoformModuleSource, explicitArtifact: true },
+  ])("$module defaults select a complete release pin", ({ source, explicitArtifact }) => {
     expect(releaseLock.kind).toBe("takos.release-artifact-lock@v1");
     expect(releaseLock.app).toBe("takos-office");
-    expect(currentRelease).toBeDefined();
-    if (!currentRelease) return;
-
-    expect(currentRelease.commit).toMatch(/^[a-f0-9]{40}$/);
-    expect(currentRelease.artifact.filename).toBe("worker.js");
-    expect(currentRelease.artifact.url).toBe(
-      `https://github.com/tako0614/takos-office/releases/download/${expectedReleaseTag}/worker.js`,
-    );
-    expect(currentRelease.artifact.sha256).toMatch(
-      /^sha256:[a-f0-9]{64}$/,
-    );
-    expect(currentRelease.manifest.url).toBe(
-      `https://github.com/tako0614/takos-office/releases/download/${expectedReleaseTag}/takosumi-artifact.json`,
-    );
-    expect(currentRelease.manifest.sha256).toMatch(
-      /^sha256:[a-f0-9]{64}$/,
-    );
-    expect(takoformModuleSource).toContain(currentRelease.artifact.url);
-    expect(takoformModuleSource).toContain(
-      `default     = "${currentRelease.artifact.sha256}"`,
-    );
+    const releaseTag = moduleStringDefault(source, "worker_release_tag");
+    expect(releaseTag).toMatch(/^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$/u);
+    const releaseUrl = `https://github.com/tako0614/takos-office/releases/download/${releaseTag}`;
+    const release = releaseLock.releases[releaseTag];
+    expect(release, `missing release pin for ${releaseTag}`).toBeDefined();
+    expect(release.commit).toMatch(/^[a-f0-9]{40}$/u);
+    expect(release.artifact.filename).toBe("worker.js");
+    expect(release.artifact.url).toBe(`${releaseUrl}/worker.js`);
+    expect(release.artifact.sha256).toMatch(/^sha256:[a-f0-9]{64}$/u);
+    expect(release.manifest.url).toBe(`${releaseUrl}/takosumi-artifact.json`);
+    expect(release.manifest.sha256).toMatch(/^sha256:[a-f0-9]{64}$/u);
+    const artifactUrl = moduleStringDefault(source, "worker_bundle_url");
+    const artifactSha256 = moduleStringDefault(source, "worker_bundle_sha256");
+    if (explicitArtifact) {
+      expect(artifactUrl).toBe(release.artifact.url);
+      expect(artifactSha256).toBe(release.artifact.sha256);
+    } else {
+      expect(artifactUrl).toBe("");
+      if (artifactSha256 !== "") {
+        expect(artifactSha256.replace(/^sha256:/u, "")).toBe(
+          release.artifact.sha256.slice("sha256:".length),
+        );
+      }
+    }
   });
 
   test("matches the Git tag when the release workflow runs", () => {
     const gitRef = process.env.GITHUB_REF_NAME;
     if (!gitRef?.startsWith("v")) return;
 
-    expect(gitRef).toBe(`v${packageVersion}`);
+    expect(gitRef).toBe(expectedReleaseTag);
   });
 });
 
