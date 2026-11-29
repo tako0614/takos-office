@@ -320,6 +320,8 @@ export async function runOfficeWorkerRelease(args, runtime = {}) {
       }
       await assertPublicAsset(fetcher, file);
     }
+    // The selected tag must still identify the source after the public downloads.
+    await assertTag();
     output(JSON.stringify({
       kind: resultKind, status: "published", environment: "production", repository, tag, tagObject, commit, run,
       releaseId: published.id, releaseUrl,

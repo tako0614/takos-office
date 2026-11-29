@@ -48,6 +48,7 @@ function fixture(mode) {
     manifestUrl: assetUrl("takosumi-artifact.json"),
   });
   let tagReads = 0;
+  let tagChangedDuringAssets = false;
   let releaseLists = 0;
   let directory;
   const successful = stdout => ({ code: 0, stdout });
@@ -91,7 +92,7 @@ function fixture(mode) {
         if (path === `/git/ref/tags/${tag}`) {
           tagReads++;
           const changed = mode === "tag-changed-before" && tagReads === 2 ||
-            mode === "tag-changed-after" && tagReads === 3;
+            mode === "tag-changed-after" && tagReads === 3 || tagChangedDuringAssets;
           return http(200, { ref: tagRef, object: {
             type: mode === "lightweight-tag" ? "commit" : "tag",
             sha: changed ? "c".repeat(40) : tagObject,
@@ -175,6 +176,15 @@ function fixture(mode) {
       expect(name).toBeDefined();
       expect(init.redirect).toBe("follow");
       const content = assets[name];
+      if (mode === "tag-changed-during-assets" && name === "takosumi-artifact.json") {
+        return new Response(new ReadableStream({
+          start(controller) { controller.enqueue(new TextEncoder().encode(content)); },
+          pull(controller) {
+            tagChangedDuringAssets = true;
+            controller.close();
+          },
+        }));
+      }
       return new Response(mode === "bad-public-bytes" && name === "worker.js" ? `!${content.slice(1)}` : content);
     },
   };
@@ -202,6 +212,7 @@ test("publishes the exact tag and official Worker once, then checks the three an
   const create = f.events.indexOf("create");
   expect(f.events[create - 1]).toBe(`api:/git/ref/tags/${tag}`);
   expect(f.events[create + 2]).toBe(`api:/git/ref/tags/${tag}`);
+  expect(f.events.at(-1)).toBe(`api:/git/ref/tags/${tag}`);
   expect(f.output[0]).toMatchObject({ status: "published", tag, commit, tagObject, run, releaseId: 31 });
   expect(f.output[0].assets.map(file => file.name)).toEqual(["worker.js", "worker.js.sha256", "takosumi-artifact.json"]);
   expect(existsSync(f.directory)).toBe(false);
@@ -219,7 +230,7 @@ test.each([
   expect(f.events.some(value => value.startsWith("public:"))).toBe(false);
 });
 
-test.each(["create-failed", "tag-changed-after", "bad-public-bytes", "public-transport-failed"])(
+test.each(["create-failed", "tag-changed-after", "tag-changed-during-assets", "bad-public-bytes", "public-transport-failed"])(
   "%s after creation starts is indeterminate and never retries",
   async mode => {
     const f = fixture(mode);
@@ -231,6 +242,11 @@ test.each(["create-failed", "tag-changed-after", "bad-public-bytes", "public-tra
     });
     expect(f.output[0].next).toContain("Read back the exact");
     expect(JSON.stringify(f.output)).not.toContain("synthetic-unprinted-diagnostic");
+    if (mode === "tag-changed-during-assets") {
+      expect(f.events.filter(value => value.startsWith("public:"))).toHaveLength(4);
+      expect(f.events.at(-1)).toBe(`api:/git/ref/tags/${tag}`);
+      expect(f.output[0].error).toContain("annotated tag changed");
+    }
     expect(existsSync(f.directory)).toBe(false);
   },
 );
