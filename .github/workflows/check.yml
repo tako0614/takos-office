@@ -3,6 +3,10 @@ name: Check
 on:
   pull_request:
   push:
+    branches:
+      - "**"
+    tags-ignore:
+      - "v*.*.*" # Worker Release Artifact runs the same gate on release tags.
 
 concurrency:
   group: takos-office-check-${{ github.ref }}
