@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-const repository = "tako0614/takos-office";
+const repository = "takos-inc/takos-office";
 const ghRepo = `github.com/${repository}`;
 const repositoryUrl = `https://${ghRepo}`;
 const apiPath = `repos/${repository}`;

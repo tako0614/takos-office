@@ -5,7 +5,7 @@ import { readFile, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { runOfficeWorkerRelease } from "../../scripts/deploy.mjs";
 
-const repo = "tako0614/takos-office";
+const repo = "takos-inc/takos-office";
 const baseUrl = `https://github.com/${repo}`;
 const tag = "v0.3.2";
 const commit = "a".repeat(40);
@@ -61,7 +61,11 @@ function fixture(mode) {
     async run(program, argv) {
       if (program === "git") {
         events.push(`git:${argv[0]}`);
-        if (argv[0] === "remote") return successful(mode === "foreign-origin" ? "https://example.test/other.git" : `${baseUrl}.git\n`);
+        if (argv[0] === "remote") {
+          if (mode === "foreign-origin") return successful("https://example.test/other.git");
+          if (mode === "old-origin") return successful("https://github.com/tako0614/takos-office.git");
+          return successful(`${baseUrl}.git\n`);
+        }
         if (argv[0] === "status") return successful(mode === "dirty" ? "?? local-only\n" : "");
         if (argv[0] === "show") return successful(JSON.stringify({ name: "takos-office", version: mode === "wrong-version" ? "0.3.1" : "0.3.2" }));
         if (argv[0] === "rev-parse") return successful(`${argv[2] === tagRef ? tagObject : commit}\n`);
@@ -216,6 +220,12 @@ test("publishes the exact tag and official Worker once, then checks the three an
   expect(f.output[0]).toMatchObject({ status: "published", tag, commit, tagObject, run, releaseId: 31 });
   expect(f.output[0].assets.map(file => file.name)).toEqual(["worker.js", "worker.js.sha256", "takosumi-artifact.json"]);
   expect(existsSync(f.directory)).toBe(false);
+});
+
+test("refuses the previous GitHub origin before any GitHub operation", async () => {
+  const f = fixture("old-origin");
+  expect(await runOfficeWorkerRelease(args, f.runtime)).toBe(1);
+  expect(f.events).toEqual(["git:remote"]);
 });
 
 test.each([
